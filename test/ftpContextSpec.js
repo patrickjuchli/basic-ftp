@@ -199,6 +199,21 @@ describe("FTPContext", { timeout: 100 }, () => {
         assert.equal((await next).code, 257);
     });
 
+    it("rejects commands that encode to control characters", () => {
+        const command = "CWD safe\u010d\u010aDELE file";
+        const sent = [];
+        ftp.socket.on("didSend", buf => sent.push(buf));
+
+        for (const encoding of ["latin1", "ascii", "binary"]) {
+            ftp.encoding = encoding;
+            assert.throws(() => ftp.send(command), {
+                message: `Invalid command: Contains control characters. (${command})`
+            });
+        }
+
+        assert.deepEqual(sent, []);
+    });
+
     it("doesn't reveal password when rejecting command with control characters", () => {
         return assert.rejects(() => ftp.request("PASS secret\r\nDELE file"), {
             message: "Invalid command: Contains control characters. (PASS ###)"

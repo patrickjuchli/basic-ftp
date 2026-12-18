@@ -232,8 +232,9 @@ export class FTPContext {
     send(command: string) {
         const containsPassword = command.startsWith("PASS")
         const description = containsPassword ? "PASS ###" : command
-        // Reject control character injection attempts.
-        if (/[\r\n\0]/.test(command)) {
+        // Check the bytes that will be written, since some encodings can turn other characters into control bytes.
+        const commandBytes = Buffer.from(command, this.encoding)
+        if (commandBytes.some(byte => byte === 0x0D || byte === 0x0A || byte === 0x00)) {
             throw new Error(`Invalid command: Contains control characters. (${description})`);
         }
         this.log(`> ${description}`)
