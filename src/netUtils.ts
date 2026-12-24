@@ -23,14 +23,27 @@ export function describeAddress(socket: Socket): string {
 }
 
 /**
- * Upgrade a socket connection with TLS.
+ * Run an action after a timeout in milliseconds. Like for sockets, 0 means no timeout.
  */
-export function upgradeSocket(socket: Socket, options: ConnectionOptions): Promise<TLSSocket> {
+export function startDeadline(timeout: number, action: () => void): NodeJS.Timeout | undefined {
+    // Node would run the action immediately if the delay was above this maximum.
+    const maxDelay = 2 ** 31 - 1
+    return timeout > 0 ? setTimeout(action, Math.min(timeout, maxDelay)) : undefined
+}
+
+/**
+ * Upgrade a socket connection with TLS.
+ *
+ * @param timeout - Maximum time in milliseconds the TLS handshake can take. Use 0 for no timeout.
+ */
+export function upgradeSocket(socket: Socket, options: ConnectionOptions, timeout = 0): Promise<TLSSocket> {
     return new Promise((resolve, reject) => {
         const tlsOptions = Object.assign({}, options, {
             socket
         })
+        let deadline: NodeJS.Timeout | undefined = undefined
         const tlsSocket = connectTLS(tlsOptions, () => {
+            clearTimeout(deadline)
             const expectCertificate = tlsOptions.rejectUnauthorized !== false
             if (expectCertificate && !tlsSocket.authorized) {
                 reject(tlsSocket.authorizationError)
@@ -41,7 +54,11 @@ export function upgradeSocket(socket: Socket, options: ConnectionOptions): Promi
                 resolve(tlsSocket)
             }
         }).once("error", error => {
+            clearTimeout(deadline)
             reject(error)
+        })
+        deadline = startDeadline(timeout, () => {
+            tlsSocket.destroy(new Error("Timeout (control socket)"))
         })
     })
 }

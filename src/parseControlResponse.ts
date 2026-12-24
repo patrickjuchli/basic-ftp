@@ -43,6 +43,15 @@ export function parseControlResponse(text: string): ParsedResponse {
     return { messages, rest }
 }
 
+/**
+ * Quick check if text added at a position could complete a message. This is only possible if the
+ * line it has been added to or a line after it starts with a response code. Can be a false positive.
+ */
+export function canCompleteMessage(text: string, addedAt: number): boolean {
+    const lineStart = text.slice(0, addedAt).lastIndexOf(LF) + 1
+    return /^\d\d\d(?:$| )/m.test(text.slice(lineStart))
+}
+
 export function isSingleLine(line: string) {
     return /^\d\d\d(?:$| )/.test(line)
 }

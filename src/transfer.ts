@@ -198,7 +198,7 @@ class TransferResolver {
         if (this.ftp.dataSocket === undefined) {
             throw new Error("Data transfer should start but there is no data connection.")
         }
-        this.ftp.socket.setTimeout(0)
+        this.ftp._trackControlTimeout(false)
         // An inactivity timeout on the data socket would also fire while a slow local source or
         // destination is holding up an otherwise healthy transfer. Watch the transfer instead.
         this.ftp.dataSocket.setTimeout(0)
@@ -221,7 +221,7 @@ class TransferResolver {
         // we don't receive the response over the control connection that the transfer is
         // done. In this case, we want to correctly associate the resulting timeout with
         // the control connection.
-        this.ftp.socket.setTimeout(this.ftp.timeout)
+        this.ftp._trackControlTimeout(true)
         this.dataTransferDone = true
         this.tryResolve(task)
     }
@@ -248,7 +248,7 @@ class TransferResolver {
         this.taskSettled = true
         this.watchdog.stop()
         this.progress.updateAndStop()
-        this.ftp.socket.setTimeout(this.ftp.timeout)
+        this.ftp._trackControlTimeout(true)
         this.ftp.dataSocket = undefined
         task.reject(err)
     }

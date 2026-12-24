@@ -1,6 +1,7 @@
 import { Socket } from "net"
 import { ConnectionOptions as TLSConnectionOptions, TLSSocket } from "tls"
-import { parseControlResponse } from "./parseControlResponse"
+import { startDeadline } from "./netUtils"
+import { canCompleteMessage, parseControlResponse } from "./parseControlResponse"
 import { StringEncoding } from "./StringEncoding"
 
 interface Task {
@@ -48,8 +49,8 @@ function isUTF16(encoding: StringEncoding): boolean {
     return encoding !== undefined && /^(utf-?16le|ucs-?2)$/i.test(encoding)
 }
 
-// Limit the accepted size of the control response.
-const maxControlResponseLength = 2 ** 16
+// Limit the accepted size of the control response. Responses are short, listings use the data connection.
+const maxControlResponseLength = 2 ** 13
 
 /**
  * FTPContext holds the control and data sockets of an FTP connection and provides a
@@ -71,6 +72,8 @@ export class FTPContext {
     protected _task: Task | undefined
     /** A multiline response might be received as multiple chunks. */
     protected _partialResponse = ""
+    /** Limits the total time spent waiting for the control connection. */
+    protected _controlDeadline: NodeJS.Timeout | undefined
     /** The reason why a context has been closed. */
     protected _closingError: NodeJS.ErrnoException | undefined
     /** Encoding supported by Node applied to commands, responses and directory listing data. */
@@ -158,6 +161,7 @@ export class FTPContext {
         this.tlsOptions = {}
         this.tlsSessionStore = undefined
         this._partialResponse = ""
+        clearTimeout(this._controlDeadline)
         if (this._socket) {
             const newSocketUpgradesExisting = socket.localPort === this._socket.localPort
             if (newSocketUpgradesExisting) {
@@ -313,7 +317,7 @@ export class FTPContext {
             }
             // Only track control socket timeout during the lifecycle of a task. This avoids timeouts on idle sockets,
             // the default socket behaviour which is not expected by most users.
-            this.socket.setTimeout(this.timeout)
+            this._trackControlTimeout(true)
             if (command) {
                 // Nothing has been sent if this fails, so the task can be rejected without closing the client.
                 try {
@@ -350,8 +354,23 @@ export class FTPContext {
      */
     protected _stopTrackingTask() {
         // Disable timeout on control socket if there is no task active.
-        this.socket.setTimeout(0)
+        this._trackControlTimeout(false)
         this._task = undefined
+    }
+
+    /**
+     * Start or stop tracking timeouts on the control connection. The socket timeout only detects
+     * inactivity, a server could avoid it forever by sending something every now and then. That's
+     * why there is also a deadline that is not extended by incoming data.
+     *
+     * Internal use only, transfers use this to let the data connection track timeouts instead.
+     */
+    _trackControlTimeout(enabled: boolean) {
+        this.socket.setTimeout(enabled ? this.timeout : 0)
+        clearTimeout(this._controlDeadline)
+        this._controlDeadline = enabled ? startDeadline(this.timeout, () => {
+            this.closeWithError(new Error("Timeout (control socket)"))
+        }) : undefined
     }
 
     /**
@@ -367,9 +386,16 @@ export class FTPContext {
             return
         }
         const completeResponse = this._partialResponse + chunk
+        // Avoid parsing everything again for each of many small chunks.
+        if (!canCompleteMessage(completeResponse, this._partialResponse.length)) {
+            // Blank lines outside of a response have no meaning, don't let them add up on an idle connection.
+            this._partialResponse = /\S/.test(completeResponse) ? completeResponse : ""
+            return
+        }
         const parsed = parseControlResponse(completeResponse)
-        // Remember any incomplete remainder.
-        this._partialResponse = parsed.rest
+        // Remember any incomplete remainder. Keep the received text as it is if there is no message yet,
+        // lines dropped by the parser have to count towards the maximum size as well.
+        this._partialResponse = parsed.messages.length > 0 ? parsed.rest : completeResponse
         // Each response group is passed along individually.
         for (const message of parsed.messages) {
             const code = parseInt(message.substr(0, 3), 10)

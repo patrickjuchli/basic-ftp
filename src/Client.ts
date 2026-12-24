@@ -223,7 +223,17 @@ export class Client {
      */
     async useTLS(options: TLSConnectionOptions = {}, command = "AUTH TLS"): Promise<FTPResponse> {
         const ret = await this.send(command)
-        this.ftp.socket = await upgradeSocket(this.ftp.socket, options)
+        const socket = this.ftp.socket
+        try {
+            this.ftp.socket = await upgradeSocket(socket, options, this.ftp.timeout)
+        }
+        catch (err) {
+            // Don't close a new connection the user might have opened in the meantime.
+            if (this.ftp.socket === socket) {
+                this.ftp.closeWithError(err as Error)
+            }
+            throw err
+        }
         this.ftp.tlsOptions = options // Keep the TLS options for later data connections that should use the same options.
         this.ftp.log(`Control socket is using: ${describeTLS(this.ftp.socket)}`)
         return ret

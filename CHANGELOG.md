@@ -1,5 +1,10 @@
 # Changelog
 
+## 6.2.8
+
+- Fixed: Endless control responses could bypass the timeout and cause excessive CPU use, fixes https://github.com/patrickjuchli/basic-ftp/security/advisories/GHSA-pc2x-w5vw-m98c (@0xluk3). Part of the fix is a lower size limit of 8 KB per response.
+- Fixed: The timeout didn't apply to the TLS handshake when upgrading a connection.
+
 ## 6.2.7
 
 - Fixed: Characters that `latin1`, `binary` or `ascii` encoding truncates to control characters could be used to inject FTP commands, fixes CVE-2026-152866. The default encoding UTF-8 is not affected.
