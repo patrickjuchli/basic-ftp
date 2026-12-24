@@ -44,6 +44,10 @@ function doNothing() {
     /** Do nothing */
 }
 
+function isUTF16(encoding: StringEncoding): boolean {
+    return encoding !== undefined && /^(utf-?16le|ucs-?2)$/i.test(encoding)
+}
+
 // Limit the accepted size of the control response.
 const maxControlResponseLength = 2 ** 16
 
@@ -232,13 +236,16 @@ export class FTPContext {
     send(command: string) {
         const containsPassword = command.startsWith("PASS")
         const description = containsPassword ? "PASS ###" : command
-        // Check the bytes that will be written, since some encodings can turn other characters into control bytes.
         const commandBytes = Buffer.from(command, this.encoding)
-        if (commandBytes.some(byte => byte === 0x0D || byte === 0x0A || byte === 0x00)) {
+        // Also check the encoded bytes, some encodings truncate other characters to control characters.
+        // UTF-16 doesn't, but its bytes regularly contain these values as one half of a character.
+        const hasControlBytes = !isUTF16(this.encoding) && commandBytes.some(byte => byte === 0x0D || byte === 0x0A || byte === 0x00)
+        if (/[\r\n\0]/.test(command) || hasControlBytes) {
             throw new Error(`Invalid command: Contains control characters. (${description})`);
         }
         this.log(`> ${description}`)
-        this._socket.write(command + "\r\n", this.encoding)
+        // Write the bytes that have been checked instead of encoding the command again.
+        this._socket.write(Buffer.concat([commandBytes, Buffer.from("\r\n", this.encoding)]))
     }
 
     /**
