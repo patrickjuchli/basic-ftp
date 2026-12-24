@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.2.7
+
+- Fixed: Characters that `latin1`, `binary` or `ascii` encoding truncates to control characters could be used to inject FTP commands, fixes CVE-2026-152866. The default encoding UTF-8 is not affected.
+
 ## 6.2.6
 
 - Fixed: Path traversal in `downloadToDir()`, fixes https://github.com/patrickjuchli/basic-ftp/security/advisories/GHSA-2w5v-vj22-jp27.
