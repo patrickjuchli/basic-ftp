@@ -1,4 +1,5 @@
 import { Socket } from "net"
+import { clearInterval, setInterval } from "timers"
 
 /** A transfer either sends data to or receives data from the data connection. */
 export type TransferDirection = "upload" | "download"
